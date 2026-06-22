@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{app-name}}-deployment
+  namespace: {{namespace}}
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    argocd.argoproj.io/sync-options: ServerSideApply=true
+spec:
+  replicas: 2 # Для відмовостійкості краще 2+
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{app-name}}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{app-name}}
+    spec:
+      containers:
+      - name: {{app-name}}-container
+        image: registry.local:5000/{{app-name}}:latest
+        imagePullPolicy: Always
+        ports:
+          - containerPort: {{port}}
+        # 🛡 Ліміти ресурсів (КРИТИЧНО для стабільності ноди!)
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        # 🩺 Health Checks
+        livenessProbe:
+          httpGet:
+            path: /health # Або /api/health
+            port: {{port}}
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: {{port}}
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        # 🔐 Змінні оточення з Secret / ConfigMap
+        envFrom:
+        - secretRef:
+            name: {{app-name}}-secret
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{app-name}}-svc
+  namespace: {{namespace}}
+spec:
+  selector:
+    app.kubernetes.io/name: {{app-name}}
+  ports:
+    - port: 80
+      targetPort: {{port}}
